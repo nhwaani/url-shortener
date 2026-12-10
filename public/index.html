@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>URL Shortener</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0f172a; color: #e2e8f0; min-height: 100vh; }
+  .container { max-width: 640px; margin: 0 auto; padding: 2rem 1rem; }
+  h1 { font-size: 1.8rem; margin-bottom: 1.5rem; color: #f8fafc; }
+  .card { background: #1e293b; border-radius: 12px; padding: 1.5rem; margin-bottom: 1.5rem; }
+  label { display: block; font-size: 0.875rem; font-weight: 600; margin-bottom: 0.5rem; color: #94a3b8; }
+  input[type="text"], input[type="url"] { width: 100%; padding: 0.75rem; border: 1px solid #334155; border-radius: 8px; background: #0f172a; color: #e2e8f0; font-size: 1rem; }
+  input:focus { outline: none; border-color: #6366f1; }
+  .form-group { margin-bottom: 1rem; }
+  .btn { background: #6366f1; color: #fff; border: none; padding: 0.75rem 1.5rem; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; }
+  .btn:hover { background: #4f46e5; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .message { margin-top: 1rem; padding: 0.75rem; border-radius: 8px; font-size: 0.875rem; }
+  .message.success { background: #065f46; color: #6ee7b7; }
+  .message.error { background: #7f1d1d; color: #fca5a5; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 0.75rem 0.5rem; text-align: left; border-bottom: 1px solid #334155; font-size: 0.875rem; }
+  th { color: #94a3b8; font-weight: 600; }
+  td { color: #e2e8f0; }
+  .slug { color: #a5b4fc; text-decoration: none; }
+  .slug:hover { text-decoration: underline; }
+  .empty { text-align: center; padding: 2rem; color: #64748b; }
+  .badge { display: inline-block; background: #334155; color: #94a3b8; border-radius: 999px; padding: 0.125rem 0.5rem; font-size: 0.75rem; }
+  .actions { display: flex; gap: 0.5rem; }
+  .delete-btn { background: none; border: 1px solid #334155; color: #94a3b8; padding: 0.25rem 0.5rem; border-radius: 6px; cursor: pointer; font-size: 0.75rem; }
+  .delete-btn:hover { border-color: #ef4444; color: #ef4444; }
+  .header-bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
+  .token-input { display: flex; gap: 0.5rem; }
+  .token-input input { flex: 1; }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header-bar">
+    <h1>✂️ URL Shortener</h1>
+    <span class="badge">self-hosted</span>
+  </div>
+
+  <div class="card">
+    <div class="form-group">
+      <label for="token">Admin Token</label>
+      <div class="token-input">
+        <input type="text" id="token" placeholder="Enter admin token from ADMIN_TOKEN env">
+        <button class="btn" onclick="loadLinks()">Load</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="form-group">
+      <label for="url">Long URL</label>
+      <input type="url" id="url" placeholder="https://example.com/very/long/url">
+    </div>
+    <div class="form-group">
+      <label for="slug">Custom Slug (optional)</label>
+      <input type="text" id="slug" placeholder="my-custom-slug" maxlength="32">
+    </div>
+    <button class="btn" id="createBtn" onclick="createLink()">Create Short URL</button>
+    <div id="createMessage"></div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:1.1rem;margin-bottom:1rem;color:#f8fafc;">Your Links</h2>
+    <table>
+      <thead>
+        <tr>
+          <th>Slug</th>
+          <th>URL</th>
+          <th>Clicks</th>
+        </tr>
+      </thead>
+      <tbody id="linksTable">
+        <tr><td colspan="3" class="empty">Enter your admin token above and click Load</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let adminToken = "";
+
+function getBaseUrl() {
+  return window.location.origin;
+}
+
+function showMessage(el, text, type) {
+  el.innerHTML = `<div class="message ${type}">${text}</div>`;
+  setTimeout(() => el.innerHTML = "", 5000);
+}
+
+async function loadLinks() {
+  adminToken = document.getElementById("token").value.trim();
+  if (!adminToken) {
+    document.getElementById("linksTable").innerHTML = '<tr><td colspan="3" class="empty">Enter your admin token</td></tr>';
+    return;
+  }
+
+  try {
+    const res = await fetch(getBaseUrl() + "/api/links", {
+      headers: { "Authorization": "Bearer " + adminToken }
+    });
+    if (!res.ok) {
+      document.getElementById("linksTable").innerHTML = `<tr><td colspan="3" class="empty">Error ${res.status}: ${res.statusText}</td></tr>`;
+      return;
+    }
+    const links = await res.json();
+    renderLinks(links);
+  } catch (err) {
+    document.getElementById("linksTable").innerHTML = `<tr><td colspan="3" class="empty">Failed to load: ${err.message}</td></tr>`;
+  }
+}
+
+function renderLinks(links) {
+  const tbody = document.getElementById("linksTable");
+  if (links.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="3" class="empty">No links yet</td></tr>';
+    return;
+  }
+  tbody.innerHTML = links.map(link => `
+    <tr>
+      <td><a href="/${link.slug}" target="_blank" class="slug">${link.slug}</a></td>
+      <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${link.url}">${link.url}</td>
+      <td>${link.clicks}</td>
+    </tr>
+  `).join("");
+}
+
+async function createLink() {
+  const url = document.getElementById("url").value.trim();
+  const slug = document.getElementById("slug").value.trim();
+  const msgEl = document.getElementById("createMessage");
+  const btn = document.getElementById("createBtn");
+
+  if (!adminToken) {
+    showMessage(msgEl, "Enter your admin token first", "error");
+    return;
+  }
+
+  if (!url) {
+    showMessage(msgEl, "Enter a URL to shorten", "error");
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Creating...";
+
+  try {
+    const body = { url };
+    if (slug) body.slug = slug;
+
+    const res = await fetch(getBaseUrl() + "/api/links", {
+      method: "POST",
+      headers: {
+        "Authorization": "Bearer " + adminToken,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(body)
+    });
+
+    const data = await res.json();
+    if (!res.ok) {
+      showMessage(msgEl, data.error || `Error ${res.status}`, "error");
+    } else {
+      const shortUrl = getBaseUrl() + "/" + data.slug;
+      showMessage(msgEl, `Created! <a href="${shortUrl}" target="_blank" style="color:#a5b4fc;">${shortUrl}</a>`, "success");
+      document.getElementById("url").value = "";
+      document.getElementById("slug").value = "";
+      loadLinks();
+    }
+  } catch (err) {
+    showMessage(msgEl, "Failed: " + err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Create Short URL";
+  }
+}
+</script>
+</body>
+</html>
